@@ -1,0 +1,14 @@
+{
+	"$schema": "../gen/schemas/desktop-schema.json",
+	"identifier": "settings",
+	"description": "The bundled settings page, in its own window or in the main window before a server is set.",
+	"windows": [
+		"main",
+		"settings"
+	],
+	"permissions": [
+		"core:webview:allow-set-webview-zoom",
+		"allow-get-settings",
+		"allow-save-settings"
+	]
+}

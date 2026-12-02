@@ -1,0 +1,12 @@
+{
+	"$schema": "../gen/schemas/desktop-schema.json",
+	"identifier": "browser-bar",
+	"description": "The dev browser's toolbar.",
+	"webviews": [
+		"browser*-bar"
+	],
+	"permissions": [
+		"allow-browser-servers",
+		"allow-browser-tab"
+	]
+}

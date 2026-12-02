@@ -26,7 +26,7 @@ use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_updater::UpdaterExt;
 use tauri_plugin_window_state::{AppHandleExt, StateFlags};
 
-use crate::core::{classify, deck_link_path, find_zed, is_app_path, parse_server, zed_arg, Nav, UpdatePrompt};
+use crate::core::{asks_first, classify, deck_link_path, find_zed, is_app_path, parse_server, zed_arg, Nav, UpdatePrompt};
 
 const MAIN: &str = "main";
 const SETTINGS_PAGE: &str = "index.html";
@@ -204,7 +204,24 @@ fn open_settings(app: &AppHandle) {
 }
 
 fn open_external(app: &AppHandle, url: &Url) {
-	let _ = app.opener().open_url(url.as_str(), None::<&str>);
+	if !asks_first(url) {
+		let _ = app.opener().open_url(url.as_str(), None::<&str>);
+		return;
+	}
+	let handle = app.clone();
+	let target = url.to_string();
+	let mut ask = app.dialog().message(format!("Open {target} in your editor?"));
+	if let Some(window) = main_window(app) {
+		ask = ask.parent(&window);
+	}
+	ask
+		.title("Open in editor")
+		.buttons(tauri_plugin_dialog::MessageDialogButtons::OkCancelCustom("Open".into(), "Cancel".into()))
+		.show(move |yes| {
+			if yes {
+				let _ = handle.opener().open_url(&target, None::<&str>);
+			}
+		});
 }
 
 // `path` is where a deck:// link that launched the shell points: loaded
@@ -494,11 +511,22 @@ fn editor_available() -> bool {
 	find_zed(std::env::var_os("PATH").as_deref(), std::env::var_os("HOME").map(PathBuf::from).as_deref()).is_some()
 }
 
+// Asks first: the page names the host and path, and Zed opens an ssh session to it.
 #[tauri::command]
-fn open_editor(command: String) -> Result<(), String> {
-	let arg = zed_arg(&command).ok_or("not a Zed command")?;
+async fn open_editor(app: AppHandle, window: WebviewWindow, command: String) -> Result<(), String> {
+	let arg = zed_arg(&command).ok_or("not a Zed command")?.to_string();
 	let zed = find_zed(std::env::var_os("PATH").as_deref(), std::env::var_os("HOME").map(PathBuf::from).as_deref())
 		.ok_or("Zed is not installed")?;
+	let ask = app
+		.dialog()
+		.message(format!("Open {arg} in Zed?"))
+		.title("Open in Zed")
+		.parent(&window)
+		.buttons(tauri_plugin_dialog::MessageDialogButtons::OkCancelCustom("Open".into(), "Cancel".into()));
+	// blocking_show must not run on the main thread; an async command doesn't.
+	if !tauri::async_runtime::spawn_blocking(move || ask.blocking_show()).await.map_err(|e| e.to_string())? {
+		return Err("cancelled".into());
+	}
 	let mut command = std::process::Command::new(zed);
 	command.arg(arg);
 	// An AppImage's library path is for the shell, not for Zed.

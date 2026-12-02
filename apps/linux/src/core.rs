@@ -51,6 +51,12 @@ pub enum Nav {
 	Block,
 }
 
+// Editor links run a program on this machine with a path the page chose, so the
+// shell asks before handing one on.
+pub fn asks_first(url: &Url) -> bool {
+	matches!(url.scheme(), "zed" | "vscode")
+}
+
 pub fn classify(url: &Url, server: Option<&Url>) -> Nav {
 	match url.scheme() {
 		"tauri" | "about" | "blob" | "data" => Nav::Inside,
@@ -463,5 +469,28 @@ mod tests {
 		assert!(!disable_dmabuf(false, None, None), "X11 keeps the renderer");
 		assert!(!disable_dmabuf(true, Some(OsStr::new("0")), None), "the user's own setting wins");
 		assert!(!disable_dmabuf(true, None, one), "DECK_WEBKIT_DMABUF=1 turns it back on");
+	}
+
+	#[test]
+	fn every_editor_link_sent_out_asks_first() {
+		for link in ["zed://file/home/me/app", "vscode://file/home/me/app", "mailto:me@example.com"] {
+			let u = url(link);
+			assert_eq!(classify(&u, None), Nav::External, "{link}");
+			assert_eq!(asks_first(&u), !link.starts_with("mailto:"), "{link}");
+		}
+		assert!(!asks_first(&url("https://example.com/")));
+	}
+
+	// The settings page and toolbar went blank once under a CSP. Inline style
+	// attributes (the toolbar icons) need 'unsafe-inline', which a nonce would
+	// switch off, so Tauri must leave style-src alone and hash the scripts.
+	#[test]
+	fn bundled_pages_keep_their_styles_and_scripts_under_the_csp() {
+		let conf: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+		let security = &conf["app"]["security"];
+		let csp = security["csp"].as_str().unwrap();
+		let style = csp.split(';').find(|d| d.trim_start().starts_with("style-src")).unwrap();
+		assert!(style.contains("'unsafe-inline'"));
+		assert_eq!(security["dangerousDisableAssetCspModification"], serde_json::json!(["style-src"]));
 	}
 }
