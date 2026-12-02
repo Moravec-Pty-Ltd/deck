@@ -58,7 +58,7 @@ function tailscaleServe(): Plugin | false {
 			server.httpServer?.once('listening', () => {
 				const bound = boundPort(server);
 				server.config.logger.warn(
-					'[deck] DECK_TAILSCALE exposes the dev server, which serves deck\'s source before sign-in. Reach your everyday deck through the production build (pnpm build && node server.js).'
+					"[deck] DECK_TAILSCALE exposes the dev server, which serves deck's source before sign-in. Reach your everyday deck through the production build (pnpm build && node server.js)."
 				);
 				let warned = false;
 				const report = (a: string[], err: ServeError, stderr = String(err.stderr ?? '')) => {
