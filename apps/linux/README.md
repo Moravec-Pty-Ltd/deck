@@ -107,6 +107,11 @@ the configured server's origin only. That includes reading an image off the
 clipboard on paste and, over https or localhost, the microphone, so use an
 https address (tailnet or `tailscale serve`) unless the network path is yours.
 Pages on other origins open in the default browser. A deck page opened in a new tab (a file, say) gets a window of its own.
+Editor links (`zed://`, `vscode://`) and Open in Zed ask before they open.
+The bundled settings page and the dev browser's toolbar each get only their own
+commands (`capabilities/settings.json`, `capabilities/browser-bar.json`) and run
+under a Content-Security-Policy (`tauri.conf.json`); the deck page is the
+server's, with the server's own policy.
 
 The dev browser's webviews use a SOCKS5 proxy the shell runs on loopback, with
 a random password only they are given. A loopback host goes over one WebSocket
