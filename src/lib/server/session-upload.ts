@@ -23,7 +23,7 @@ interface Incoming {
 // without decoding: an oversized body is rejected before it becomes a buffer,
 // and the rejection can still name how big it actually was.
 function decodedBytes(data: string): number {
-	return Math.floor((data.length * 3) / 4);
+	return Buffer.byteLength(data, 'base64');
 }
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');

@@ -63,6 +63,15 @@ describe('uploadToSession', () => {
 		expect(sent).toHaveBeenCalledWith(session, expect.objectContaining({ images: [image] }));
 	});
 
+	it('counts decoded bytes without base64 padding at the quota boundary', async () => {
+		session = { id: 'c_exact', kind: 'claude' } as DeckSession;
+		const held = path.join(uploads, session.id, 'big');
+		fs.mkdirSync(path.dirname(held), { recursive: true });
+		fs.writeFileSync(held, '');
+		fs.truncateSync(held, 1024 * 1024 * 1024 - 5);
+		expect((await upload({ files })).status).toBe(200);
+	});
+
 	it('refuses a share past the session total before writing anything', async () => {
 		session = { id: 'c_full', kind: 'claude', title: 't', cwd: '/path/to/project', status: 'idle', createdAt: 1, lastActiveAt: 1 } as DeckSession;
 		const held = path.join(uploads, 'c_full', 'big');

@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import DeckKit
+import DeckUI
 
 /// Drives a single session's detail screen: the live transcript stream (only
 /// while the view is visible), older history on demand, plus the actions
@@ -38,6 +39,7 @@ final class SessionDetailViewModel {
 	/// out afresh: the composer draft, whether it had the keyboard, and the
 	/// transcript row at the top of the screen.
 	var draft = "" { didSet { draftChanged() } }
+	var composerActivity = ComposerActivity()
 	var draftImages: [DeckImage] = [] { didSet { draftChanged() } }
 	/// The session the draft was started in, which may be another one when the
 	/// saved draft followed the reader here.
@@ -54,9 +56,16 @@ final class SessionDetailViewModel {
 	/// The picks made on a pending question, by ask and when it was asked.
 	var askDrafts: [String: AskAnswerDraft] = [:]
 
-	var hasDraft: Bool {
-		!draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !draftImages.isEmpty
+	func importAttachments(_ operation: @escaping @MainActor () async -> Void) {
+		composerActivity.imports += 1
+		Task {
+			defer { composerActivity.imports -= 1 }
+			await operation()
+		}
 	}
+
+	var canSendDraft: Bool { composerActivity.canSend(composerDraft) }
+
 	/// Absolute index of the first loaded event. Above zero means older history
 	/// remains on the server.
 	private(set) var baseIndex = 0
@@ -99,7 +108,7 @@ final class SessionDetailViewModel {
 
 	private func draftChanged() {
 		guard !restoring else { return }
-		draftOrigin = ComposerDraft.nextOrigin(draftOrigin, isEmpty: !hasDraft, current: sessionId)
+		draftOrigin = ComposerDraft.nextOrigin(draftOrigin, isEmpty: composerDraft.isEmpty, current: sessionId)
 		DraftStore.shared.update(composerDraft, from: sessionId)
 	}
 
@@ -459,15 +468,65 @@ final class SessionDetailViewModel {
 		}
 	}
 
-	func sendComposer(text: String, images: [DeckImage]) async -> Bool {
-		do {
-			if images.isEmpty {
-				try await store.send(sessionId: sessionId, text: text)
+	func attach(_ urls: [URL]) async {
+		var failures: [String] = []
+		for url in urls {
+			let remote = session?.remote != nil
+			let count = composerActivity.files.count
+			let item = await Task.detached { ComposerFile.read(url, remote: remote, count: count) }.value
+			if let reason = accept(item) { failures.append(reason) }
+		}
+		reportAttachments(failures)
+	}
+
+	func reportAttachments(_ failures: [String]) {
+		if !failures.isEmpty {
+			errorMessage = failures.joined(separator: "\n")
+		}
+	}
+
+	func attach(_ provider: NSItemProvider) async -> String? {
+		if ComposerFile.isFile(provider) {
+			return accept(await ComposerFile.load(provider, remote: session?.remote != nil, count: composerActivity.files.count))
+		} else if let image = await ImagePaste.image(from: provider) {
+			return accept(.image(image))
+		} else {
+			return "Couldn’t attach image"
+		}
+	}
+
+	private func accept(_ attachment: ComposerFile) -> String? {
+		switch attachment {
+		case .failure(let reason): return reason
+		case .image(let image):
+			if draftImages.count < 8 { draftImages.append(image) }
+		case .file(let file):
+			if session?.remote != nil {
+				return ComposerFile.remoteReason
+			} else if let reason = ShareLimits.rejection(for: file, existingCount: composerActivity.files.count) {
+				return reason
 			} else {
-				try await store.sendImages(sessionId: sessionId, text: text, images: images)
+				composerActivity.files.append(file)
 			}
+		}
+		return nil
+	}
+
+	func sendComposer() async -> Bool {
+		let submitted = composerDraft
+		guard composerActivity.begin(submitted) else { return false }
+		let files = composerActivity.files
+		do {
+			guard let client = store.client else { throw DeckError.notConfigured }
+			try await client.sendComposer(
+				sessionId: sessionId, text: submitted.text.trimmingCharacters(in: .whitespacesAndNewlines),
+				images: submitted.images, files: files)
+			if draft == submitted.text { draft = "" }
+			draftImages.removeAll { image in submitted.images.contains { $0.id == image.id } }
+			composerActivity.finish(sent: files)
 			return true
 		} catch {
+			composerActivity.finish()
 			report(error)
 			return false
 		}

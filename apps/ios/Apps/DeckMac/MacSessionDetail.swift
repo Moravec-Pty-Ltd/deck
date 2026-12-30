@@ -16,7 +16,6 @@ struct MacSessionDetail: View {
 	@State private var terminal: TerminalPoller?
 	@State private var voice: VoiceController?
 	@State private var confirmCrossSend = false
-	@State private var sending = false
 	@State private var compacting = false
 	@State private var sheet: MacSessionSheet?
 	/// The model picked in the sheet, acted on once the sheet has gone so an
@@ -32,7 +31,7 @@ struct MacSessionDetail: View {
 
 	/// Send, stop and compact for ⌘Return, ⌘. and ⇧⌘K (see DeckCommands).
 	private var keyboardActions: DeckSessionActions {
-		let canSend = !sending && !isTerminal && viewModel?.hasDraft == true
+		let canSend = !isTerminal && viewModel?.canSendDraft == true
 		let canCompact = session?.kind == "claude" && session?.context != nil
 			&& session?.status != .running && !compacting
 		return DeckSessionActions(
@@ -295,9 +294,7 @@ struct MacSessionDetail: View {
 					.padding([.horizontal, .top])
 			}
 			MacComposer(
-				draft: Bindable(viewModel).draft,
-				images: Bindable(viewModel).draftImages,
-				sending: sending,
+				viewModel: viewModel,
 				working: isWorking(viewModel),
 				stopping: viewModel.stopping,
 				canForceStop: viewModel.canForceStop,
@@ -321,17 +318,7 @@ struct MacSessionDetail: View {
 	}
 
 	private func send(_ viewModel: SessionDetailViewModel) {
-		let text = viewModel.draft.trimmingCharacters(in: .whitespacesAndNewlines)
-		let attached = viewModel.draftImages
-		guard !text.isEmpty || !attached.isEmpty, !sending else { return }
-		sending = true
-		Task {
-			if await viewModel.sendComposer(text: text, images: attached) {
-				viewModel.draft = ""
-				viewModel.draftImages = []
-			}
-			sending = false
-		}
+		Task { _ = await viewModel.sendComposer() }
 	}
 }
 

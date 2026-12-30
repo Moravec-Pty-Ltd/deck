@@ -31,9 +31,19 @@ public enum ShareLimits {
 
 	/// Why this file can't be shared, or nil when it can.
 	public static func rejection(for file: SharedFile) -> String? {
-		guard file.byteCount > maxBytes else { return nil }
-		let mb = Double(file.byteCount) / (1024 * 1024)
-		return String(format: "%@ is %.1f MB; the limit is %d MB", file.name, mb, maxBytes / (1024 * 1024))
+		rejection(for: file, existingCount: 0)
+	}
+
+	public static func rejection(for file: SharedFile, existingCount: Int) -> String? {
+		rejection(name: file.name, bytes: file.byteCount, existingCount: existingCount)
+	}
+
+	public static func rejection(name: String, bytes: Int, existingCount: Int) -> String? {
+		if existingCount >= maxFiles { return "\(name) exceeds the limit of \(maxFiles) files" }
+		if bytes == 0 { return "\(name) is empty" }
+		guard bytes > maxBytes else { return nil }
+		let mb = Double(bytes) / (1024 * 1024)
+		return String(format: "%@ is %.1f MB; the limit is %d MB", name, mb, maxBytes / (1024 * 1024))
 	}
 }
 

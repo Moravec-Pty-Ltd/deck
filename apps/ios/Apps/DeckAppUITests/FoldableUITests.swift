@@ -218,7 +218,7 @@ final class FoldableUITests: XCTestCase {
 		let row = app.buttons["prRow"]
 		XCTAssertTrue(row.waitForExistence(timeout: 10), "an open PR keeps its row")
 		let send = app.buttons["Send"]
-		let photos = app.buttons["Attach photos"]
+		let photos = app.buttons["Attachments"]
 		XCTAssertTrue(photos.exists)
 		XCTAssertGreaterThan(send.frame.minY, photos.frame.maxY, "Send sits under the column of controls")
 		XCTAssertGreaterThan(send.frame.minX, field.frame.maxX, "the column stands right of the message")

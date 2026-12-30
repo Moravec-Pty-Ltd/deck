@@ -109,8 +109,48 @@ final class ImagePasteTests: XCTestCase {
 		XCTAssertEqual(image?.mediaType, "image/jpeg")
 	}
 
+	func testComposerFileRouting() throws {
+		let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+		let text = base.appendingPathExtension("txt")
+		let photo = base.appendingPathExtension("png")
+		try Data("hello".utf8).write(to: text)
+		defer { try? FileManager.default.removeItem(at: text) }
+		try png.write(to: photo)
+		defer { try? FileManager.default.removeItem(at: photo) }
+
+		guard case .file(let file) = ComposerFile.read(text, remote: false, count: 0) else { return XCTFail() }
+		XCTAssertEqual(file.name, text.lastPathComponent)
+		XCTAssertEqual(file.data, Data("hello".utf8))
+		guard case .failure(let reason) = ComposerFile.read(text, remote: true, count: 0) else { return XCTFail() }
+		XCTAssertEqual(reason, ComposerFile.remoteReason)
+		guard case .image = ComposerFile.read(photo, remote: true, count: 10) else { return XCTFail() }
+	}
+
+	func testMixedPasteboardItems() {
+		let image = NSPasteboardItem()
+		image.setData(png, forType: .png)
+		let pdf = NSPasteboardItem()
+		pdf.setData(Data("%PDF".utf8), forType: .pdf)
+		let text = NSPasteboardItem()
+		text.setString("hello", forType: .string)
+		let finder = NSPasteboardItem()
+		finder.setString("file:///example/notes.txt", forType: .fileURL)
+		let items = ComposerFile.pasteItems([image, pdf, text, finder])
+		XCTAssertEqual(items.map(ComposerFile.isFile), [false, true, true])
+	}
+
+	func testComposerReadsTypedPDF() async {
+		let bytes = Data("%PDF-1.7".utf8)
+		let provider = NSItemProvider(item: bytes as NSData, typeIdentifier: UTType.pdf.identifier)
+		XCTAssertTrue(ComposerFile.isFile(provider))
+		guard case .file(let file) = await ComposerFile.load(provider, remote: false, count: 0) else { return XCTFail() }
+		XCTAssertEqual(file.data, bytes)
+		XCTAssertTrue(file.name.hasSuffix(".pdf"))
+	}
+
 	func testTextIsNotAnImage() async {
 		let provider = NSItemProvider(object: "hello" as NSString)
+		XCTAssertFalse(ComposerFile.isFile(provider))
 		XCTAssertFalse(ImagePaste.hasImage(provider))
 		let image = await ImagePaste.image(from: provider)
 		XCTAssertNil(image)

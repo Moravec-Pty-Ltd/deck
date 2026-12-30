@@ -43,14 +43,13 @@ struct SessionDetailView: View {
 	@State private var terminal: TerminalPoller?
 	/// The phone layout's height, which caps how tall a pending question grows.
 	@State private var stackedHeight: CGFloat = 0
-	@State private var isSending = false
 	@AppStorage("condensedTranscript") private var condensedTranscript = true
 	@State private var photoItems: [PhotosPickerItem] = []
+	@State private var showFilePicker = false
 	@State private var showPhotoPicker = false
 	@State private var showCamera = false
 	@State private var cameraDenied = false
 	@State private var composerFocused = false
-	@State private var pasteFailures = 0
 	@State private var leaving = false
 	@State private var showDeleteSheet = false
 	@State private var showMergeSheet = false
@@ -154,7 +153,7 @@ struct SessionDetailView: View {
 
 	/// Send, stop and compact for ⌘Return, ⌘. and ⇧⌘K (see DeckCommands).
 	private var keyboardActions: DeckSessionActions {
-		let canSend = !isSending && !isTerminal && viewModel?.hasDraft == true
+		let canSend = !isTerminal && viewModel?.canSendDraft == true
 		let canCompact = session?.kind == "claude" && session?.context != nil
 			&& session?.status != .running && !compacting
 		return DeckSessionActions(
@@ -1078,20 +1077,26 @@ struct SessionDetailView: View {
 		.deckGlass(in: RoundedRectangle(cornerRadius: DeckStyle.Radius.card))
 		.padding(.horizontal, 8)
 		.padding(.vertical, 6)
-		.disabled(isSending)
-		.onDrop(of: [.image, .plainText, .url, .fileURL], isTargeted: nil) { providers in
-			Task { await drop(providers, into: viewModel) }
+		.disabled(viewModel.composerActivity.sending)
+		.onDrop(of: [.data, .fileURL], isTargeted: nil) { providers in
+			viewModel.importAttachments { await drop(providers, into: viewModel) }
 			return true
 		}
 		.onChange(of: photoItems) { _, items in
-			Task { await loadPhotos(items, to: viewModel) }
+			viewModel.importAttachments { await loadPhotos(items, to: viewModel) }
+		}
+		.fileImporter(isPresented: $showFilePicker, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+			switch result {
+			case .success(let urls): viewModel.importAttachments { await viewModel.attach(urls) }
+			case .failure(let error): viewModel.errorMessage = error.localizedDescription
+			}
 		}
 		.photosPicker(isPresented: $showPhotoPicker, selection: $photoItems, maxSelectionCount: 8, matching: .images)
 		// Full screen everywhere, the foldable too: the camera wants the whole display.
 		.fullScreenCover(isPresented: $showCamera) {
 			CameraPicker { photo in
 				showCamera = false
-				if let photo { Task { await attachPhoto(photo, to: viewModel) } }
+				if let photo { viewModel.importAttachments { await attachPhoto(photo, to: viewModel) } }
 			}
 			.ignoresSafeArea()
 		}
@@ -1117,9 +1122,10 @@ struct SessionDetailView: View {
 					.foregroundStyle(.secondary)
 					.lineLimit(1)
 			}
-			if !viewModel.draftImages.isEmpty {
+			if !viewModel.draftImages.isEmpty || !viewModel.composerActivity.files.isEmpty {
 				ScrollView(.horizontal, showsIndicators: false) {
 					HStack(spacing: 8) {
+						FileChips(files: Bindable(viewModel).composerActivity.files)
 						ForEach(viewModel.draftImages) { image in
 							attachmentThumbnail(image, viewModel: viewModel)
 						}
@@ -1128,17 +1134,8 @@ struct SessionDetailView: View {
 				}
 				.frame(height: 56)
 			}
-			if pasteFailures > 0 {
-				Text("Couldn't paste that image")
-					.font(.caption)
-					.foregroundStyle(.secondary)
-					.task(id: pasteFailures) {
-						guard (try? await Task.sleep(for: .seconds(4))) != nil else { return }
-						pasteFailures = 0
-					}
-			}
 			ComposerTextField(text: Bindable(viewModel).draft, isFocused: $composerFocused) { providers in
-				Task { await attach(providers, to: viewModel) }
+				viewModel.importAttachments { await drop(providers, into: viewModel) }
 			}
 			.overlay(alignment: .topLeading) {
 				if viewModel.draft.isEmpty {
@@ -1159,20 +1156,14 @@ struct SessionDetailView: View {
 	/// Photos, quick messages and voice mode.
 	@ViewBuilder
 	private func composerTools(_ viewModel: SessionDetailViewModel) -> some View {
-		if CameraPicker.isAvailable {
-			Menu {
-				Button("Photo Library", systemImage: "photo.on.rectangle") { showPhotoPicker = true }
-				Button("Take Photo", systemImage: "camera") { takePhoto() }
-			} label: {
-				Image(systemName: "photo.on.rectangle")
-			}
-			.accessibilityLabel("Attach photos")
-		} else {
-			PhotosPicker(selection: $photoItems, maxSelectionCount: 8, matching: .images) {
-				Image(systemName: "photo.on.rectangle")
-			}
-			.accessibilityLabel("Attach photos")
+		Menu {
+			Button("Photo Library", systemImage: "photo.on.rectangle") { showPhotoPicker = true }
+			if CameraPicker.isAvailable { Button("Take Photo", systemImage: "camera") { takePhoto() } }
+			fileButton(viewModel)
+		} label: {
+			Image(systemName: "paperclip")
 		}
+		.accessibilityLabel("Attachments")
 		if store.supports(.quickMessages) {
 			Menu {
 				quickMessages(viewModel)
@@ -1191,9 +1182,19 @@ struct SessionDetailView: View {
 		}
 	}
 
+	@ViewBuilder
+	private func fileButton(_ viewModel: SessionDetailViewModel) -> some View {
+		if viewModel.session?.remote != nil {
+			Button(ComposerFile.remoteReason, systemImage: "doc") {}.disabled(true)
+		} else {
+			Button("Choose File", systemImage: "doc") { showFilePicker = true }
+		}
+	}
+
 	/// The same tools in a menu, for a short window while typing.
 	private func composerMore(_ viewModel: SessionDetailViewModel) -> some View {
 		Menu {
+			fileButton(viewModel)
 			Button("Attach photos", systemImage: "photo.on.rectangle") { showPhotoPicker = true }
 			if CameraPicker.isAvailable {
 				Button("Take Photo", systemImage: "camera") { takePhoto() }
@@ -1244,7 +1245,7 @@ struct SessionDetailView: View {
 				.font(.title)
 				.frame(height: controlHeight)
 		}
-		.disabled(!viewModel.hasDraft)
+		.disabled(!viewModel.canSendDraft)
 		.accessibilityLabel("Send")
 	}
 
@@ -1278,18 +1279,8 @@ struct SessionDetailView: View {
 	}
 
 	private func send(_ viewModel: SessionDetailViewModel) {
-		let text = viewModel.draft.trimmingCharacters(in: .whitespacesAndNewlines)
-		let images = viewModel.draftImages
-		guard !text.isEmpty || !images.isEmpty else { return }
-		guard !isSending else { return }
-		isSending = true
 		Task {
-			if await viewModel.sendComposer(text: text, images: images) {
-				viewModel.draft = ""
-				viewModel.draftImages = []
-				composerFocused = true
-			}
-			isSending = false
+			if await viewModel.sendComposer() { composerFocused = true }
 		}
 	}
 
@@ -1324,28 +1315,16 @@ struct SessionDetailView: View {
 		if let image, viewModel.draftImages.count < 8 { viewModel.draftImages.append(image) }
 	}
 
-	/// Attach images pasted into the field or dropped, up to the composer's limit.
-	private func attach(_ providers: [NSItemProvider], to viewModel: SessionDetailViewModel) async {
-		for provider in providers.filter(ImagePaste.hasImage) where viewModel.draftImages.count < 8 {
-			if let image = await ImagePaste.image(from: provider) {
-				// Checked again: another paste may have filled the draft while this one loaded.
-				if viewModel.draftImages.count < 8 { viewModel.draftImages.append(image) }
-			} else {
-				pasteFailures += 1
-			}
-		}
-	}
-
-	/// A drop from the other pane or another app: images attach, text and
-	/// links go into the message on a line of their own, a file by its name.
 	private func drop(_ providers: [NSItemProvider], into viewModel: SessionDetailViewModel) async {
+		var failures: [String] = []
 		for provider in providers {
-			if ImagePaste.hasImage(provider) {
-				await attach([provider], to: viewModel)
+			if ComposerFile.isFile(provider) || ImagePaste.hasImage(provider) {
+				if let reason = await viewModel.attach(provider) { failures.append(reason) }
 			} else if let text = await Self.text(from: provider), !text.isEmpty {
 				viewModel.draft += (viewModel.draft.isEmpty ? "" : "\n") + text
 			}
 		}
+		viewModel.reportAttachments(failures)
 	}
 
 	private static func text(from provider: NSItemProvider) async -> String? {

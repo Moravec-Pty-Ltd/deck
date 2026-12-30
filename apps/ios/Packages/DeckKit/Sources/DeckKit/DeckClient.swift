@@ -493,15 +493,27 @@ public final class DeckClient: @unchecked Sendable {
 		_ = try await postRaw("/api/agent/sessions/\(sessionId)/effort", json: ["effort": effort ?? ""])
 	}
 
+	public func sendComposer(sessionId: String, text: String, images: [DeckImage], files: [SharedFile]) async throws {
+		if !files.isEmpty {
+			try await upload(sessionId: sessionId, files: files, text: text, images: images)
+		} else if !images.isEmpty {
+			try await sendMessage(sessionId: sessionId, text: text, images: images)
+		} else {
+			_ = try await send(sessionId: sessionId, text: text)
+		}
+	}
+
 	/// Share files with a session: deck writes them beside its own data (never
 	/// into the worktree) and tells the session where they are, for the agent to
-	/// read from disk. Images a model should *see* go through sendMessage's
-	/// `images` instead; this is for everything else.
-	public func upload(sessionId: String, files: [SharedFile], text: String?) async throws {
+	/// read from disk. Pictures travel inline in the same turn.
+	public func upload(sessionId: String, files: [SharedFile], text: String?, images: [DeckImage] = []) async throws {
 		var body: [String: Any] = [
 			"files": files.map { ["name": $0.name, "data": $0.data.base64EncodedString()] }
 		]
 		if let text, !text.isEmpty { body["text"] = text }
+		if !images.isEmpty {
+			body["images"] = images.map { ["media_type": $0.mediaType, "data": $0.data] }
+		}
 		_ = try await postRaw("/api/agent/sessions/\(sessionId)/upload", json: body)
 	}
 
