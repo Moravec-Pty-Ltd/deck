@@ -3,14 +3,11 @@ import UIKit
 import UniformTypeIdentifiers
 import DeckUI
 
-/// The session's message field. A SwiftUI text field only takes text, so an
-/// image pasted into it (the edit menu, ⌘V, the keyboard's clipboard
-/// suggestion) was lost; this one hands images to `onPasteImages` and
-/// pastes everything else as text.
+/// Routes pasted attachments to the composer and leaves text editing to UIKit.
 struct ComposerTextField: UIViewRepresentable {
 	@Binding var text: String
 	@Binding var isFocused: Bool
-	var onPasteImages: ([NSItemProvider]) -> Void
+	var onPasteAttachments: ([NSItemProvider]) -> Void
 
 	func makeUIView(context: Context) -> PasteTextView {
 		let view = PasteTextView()
@@ -34,7 +31,7 @@ struct ComposerTextField: UIViewRepresentable {
 
 	func updateUIView(_ view: PasteTextView, context: Context) {
 		context.coordinator.parent = self
-		view.onPasteImages = onPasteImages
+		view.onPasteAttachments = onPasteAttachments
 		// .disabled() does not reach a UIKit view; a send in flight must not take edits it would then clear.
 		// Edits are refused rather than isEditable turned off, which would drop the keyboard mid-send.
 		view.acceptsEdits = context.environment.isEnabled
@@ -77,7 +74,7 @@ struct ComposerTextField: UIViewRepresentable {
 }
 
 final class PasteTextView: UITextView {
-	var onPasteImages: ([NSItemProvider]) -> Void = { _ in }
+	var onPasteAttachments: ([NSItemProvider]) -> Void = { _ in }
 	var wantsFocus = false
 	var acceptsEdits = true
 
@@ -157,27 +154,28 @@ final class PasteTextView: UITextView {
 	// hasImages only looks at the clipboard's types, so it does not raise "Allow Paste?".
 	override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
 		guard action == #selector(paste(_:)) else { return super.canPerformAction(action, withSender: sender) }
-		return acceptsEdits && (super.canPerformAction(action, withSender: sender) || UIPasteboard.general.hasImages)
+		return acceptsEdits && (super.canPerformAction(action, withSender: sender) || UIPasteboard.general.hasImages
+			|| UIPasteboard.general.contains(pasteboardTypes: [UTType.data.identifier, UTType.fileURL.identifier]))
 	}
 
 	/// The edit menu's Paste and ⌘V.
 	override func paste(_ sender: Any?) {
 		guard acceptsEdits else { return }
 		let providers = UIPasteboard.general.itemProviders
-		if Self.isImagePaste(providers) { onPasteImages(providers) } else { super.paste(sender) }
+		if Self.isAttachmentPaste(providers) { onPasteAttachments(providers) } else { super.paste(sender) }
 	}
 
 	/// Pastes and drops handed over as items rather than through the clipboard.
 	override func paste(itemProviders: [NSItemProvider]) {
 		guard acceptsEdits else { return }
-		if Self.isImagePaste(itemProviders) { onPasteImages(itemProviders) } else { super.paste(itemProviders: itemProviders) }
+		if Self.isAttachmentPaste(itemProviders) { onPasteAttachments(itemProviders) } else { super.paste(itemProviders: itemProviders) }
 	}
 
 	/// The image wins over plain text (Safari copies an image with its
 	/// link), but not over rich text: some apps copy a picture of a text
 	/// selection beside it, and that should still paste as text.
-	private static func isImagePaste(_ providers: [NSItemProvider]) -> Bool {
-		providers.contains(where: ImagePaste.hasImage)
+	private static func isAttachmentPaste(_ providers: [NSItemProvider]) -> Bool {
+		providers.contains(where: ComposerFile.isFile) || providers.contains(where: ImagePaste.hasImage)
 			&& !providers.contains { $0.hasItemConformingToTypeIdentifier(UTType.rtf.identifier) || $0.hasItemConformingToTypeIdentifier(UTType.rtfd.identifier) }
 	}
 }

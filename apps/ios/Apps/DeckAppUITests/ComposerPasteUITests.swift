@@ -30,6 +30,15 @@ final class ComposerPasteUITests: XCTestCase {
 		XCTAssertTrue(remove.firstMatch.waitForExistence(timeout: 10), "the image should attach\n\(app.debugDescription.prefix(3000))")
 		XCTAssertTrue(UIPasteboard.general.hasImages, "the image should stay on the clipboard")
 
+		let pdf = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 80, height: 80)).pdfData { $0.beginPage() }
+		UIPasteboard.general.setData(pdf, forPasteboardType: UTType.pdf.identifier)
+		paste(into: field, app)
+		let file = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Remove ' AND label ENDSWITH '.pdf'")).firstMatch
+		XCTAssertTrue(file.waitForExistence(timeout: 10))
+		file.tap()
+		XCTAssertTrue(file.waitForNonExistence(timeout: 5))
+		XCTAssertTrue(remove.firstMatch.exists)
+
 		UIPasteboard.general.string = "pasted words"
 		paste(into: field, app)
 		// CONTAINS: the session may hold a saved draft from an earlier test.

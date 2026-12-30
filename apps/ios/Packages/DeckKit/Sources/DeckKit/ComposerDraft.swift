@@ -105,3 +105,27 @@ public struct ComposerDraft: Equatable, Sendable {
 		origin != nil && origin != current
 	}
 }
+
+/// Session-local state that never goes to the draft store.
+public struct ComposerActivity {
+	public var imports = 0
+	public var files: [SharedFile] = []
+	public private(set) var sending = false
+
+	public init() {}
+
+	public func canSend(_ draft: ComposerDraft) -> Bool {
+		!sending && imports == 0 && (!draft.isEmpty || !files.isEmpty)
+	}
+
+	public mutating func begin(_ draft: ComposerDraft) -> Bool {
+		guard canSend(draft) else { return false }
+		sending = true
+		return true
+	}
+
+	public mutating func finish(sent: [SharedFile] = []) {
+		sending = false
+		files.removeAll { file in sent.contains { $0.id == file.id } }
+	}
+}

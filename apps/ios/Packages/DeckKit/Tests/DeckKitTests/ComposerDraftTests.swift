@@ -61,3 +61,25 @@ final class ComposerDraftTests: XCTestCase {
 		XCTAssertNil(decoded.originSessionId)
 	}
 }
+
+final class ComposerActivityTests: XCTestCase {
+	func testOverlappingImportsAndRetry() {
+		var activity = ComposerActivity()
+		let draft = ComposerDraft()
+		XCTAssertFalse(activity.begin(draft))
+		activity.imports = 2
+		activity.files.append(SharedFile(name: "first", data: Data([1])))
+		activity.imports -= 1
+		XCTAssertFalse(activity.begin(draft))
+		activity.imports -= 1
+		XCTAssertTrue(activity.begin(draft))
+		XCTAssertFalse(activity.begin(draft))
+		activity.finish()
+		XCTAssertEqual(activity.files.map(\.name), ["first"])
+		XCTAssertTrue(activity.begin(draft))
+		let sent = activity.files
+		activity.files.append(SharedFile(name: "second", data: Data([2])))
+		activity.finish(sent: sent)
+		XCTAssertEqual(activity.files.map(\.name), ["second"])
+	}
+}

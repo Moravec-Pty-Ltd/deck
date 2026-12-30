@@ -31,6 +31,13 @@ final class ShareTargetsTests: XCTestCase {
 }
 
 final class ShareLimitsTests: XCTestCase {
+	func testComposerBoundaries() {
+		XCTAssertNil(ShareLimits.rejection(name: "last", bytes: ShareLimits.maxBytes, existingCount: 9))
+		XCTAssertEqual(ShareLimits.rejection(name: "empty", bytes: 0, existingCount: 0), "empty is empty")
+		let extra = SharedFile(name: "extra.txt", data: Data([1]))
+		XCTAssertTrue(ShareLimits.rejection(for: extra, existingCount: 10)?.contains(extra.name) == true)
+	}
+
 	func testAFileWithinTheLimitIsAccepted() {
 		let file = SharedFile(name: "notes.txt", data: Data(repeating: 0, count: 10))
 		XCTAssertNil(ShareLimits.rejection(for: file))

@@ -93,7 +93,7 @@ Dev server: `pnpm dev`.
 |---|---|---|
 | `PORT` | `3000` | HTTP port (the examples use `4818`) |
 | `HOST` | `127.0.0.1` | Bind address. Set `0.0.0.0` to accept connections from the LAN |
-| `BODY_SIZE_LIMIT` | `512K` | Largest request body the production server accepts. Voice takes upload as 16 kHz WAV (32 KB a second), so 512K holds about 16 seconds of speech; the start commands above set `4M`, enough for the full two-minute take. `vite dev` has no limit. |
+| `BODY_SIZE_LIMIT` | `512K` | Largest request body the production server accepts. Voice takes upload as 16 kHz WAV (32 KB a second), so 512K holds about 16 seconds of speech; the start commands above set `4M`, enough for the full two-minute take. For file attachments, allow for base64 expansion and any inline images. Set `BODY_SIZE_LIMIT=40M` for one 25 MiB file or `BODY_SIZE_LIMIT=350M` for ten, with extra room as needed for images. `vite dev` has no limit. |
 | `DECK_DATA` | `~/.deck` | Data directory (state, transcripts, keys) |
 | `DECK_TOKEN` | random | Override the generated access token |
 | `DECK_NO_AUTH` | unset | Set to `1` to skip the token gate entirely. **Only safe when the network path is genuinely private** (Tailscale with Funnel off, loopback, or a LAN), never on a raw public tunnel. If the resolved host (`DECK_BASE_URL`) isn't obviously private, deck ignores this flag and keeps the gate on. Requests are answered only on `localhost`, a private IP address or a full `.ts.net` name. |

@@ -706,6 +706,17 @@ final class ParityTests: XCTestCase {
 		assertShape(sent, "POST", "/api/agent/sessions/example/upload", keys: ["files", "text"])
 	}
 
+	func testComposerRoutes() async {
+		let image = DeckImage(mediaType: "image/png", data: "YQ==")
+		let file = SharedFile(name: "notes.txt", data: Data("test".utf8))
+		for images in [[], [image]] {
+			let plain = await requests { try await $0.sendComposer(sessionId: "example", text: "read", images: images, files: []) }
+			assertShape(plain, "POST", "/api/agent/sessions/example/message", keys: images.isEmpty ? ["text"] : ["images", "text"])
+			let upload = await requests { try await $0.sendComposer(sessionId: "example", text: "read", images: images, files: [file]) }
+			assertShape(upload, "POST", "/api/agent/sessions/example/upload", keys: images.isEmpty ? ["files", "text"] : ["files", "images", "text"])
+		}
+	}
+
 	func testImagesGoToTheMessageRoute() async {
 		let sent = await requests { try await $0.sendMessage(sessionId: "example", text: "Explain [title]", images: [DeckImage(mediaType: "image/png", data: "aGVsbG8=")]) }
 		assertShape(sent, "POST", "/api/agent/sessions/example/message", keys: ["images", "text"])
